@@ -20,6 +20,9 @@ option(CPPKV_BUILD_TESTS "Build the CppKV test suite" ${PROJECT_IS_TOP_LEVEL})
 # "bench" and "ci"), so ordinary builds need no extra download.
 option(CPPKV_BUILD_BENCHMARKS "Build the Google Benchmark micro-benchmarks" OFF)
 option(CPPKV_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)" OFF)
+# libFuzzer targets (preset "fuzz"); needs Clang. When OFF, the fuzz targets are
+# still built as corpus-replay tests whenever the test suite is built.
+option(CPPKV_BUILD_FUZZERS "Build the libFuzzer fuzz targets (Clang only)" OFF)
 set(CPPKV_SANITIZERS "" CACHE STRING
     "Semicolon-separated sanitizers: e.g. 'address;undefined' or 'thread'")
 
@@ -45,6 +48,16 @@ include(Sanitizers)
 # Sanitizers must be enabled before any target (including GoogleTest) is
 # defined, because they are applied as directory-wide compile/link options.
 cppkv_enable_sanitizers("${CPPKV_SANITIZERS}")
+
+if(CPPKV_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "CppKV: CPPKV_BUILD_FUZZERS needs Clang (libFuzzer); this is ${CMAKE_CXX_COMPILER_ID}. "
+                            "On macOS, Apple clang has no libFuzzer: use Homebrew LLVM (brew install llvm).")
+    endif()
+    # Coverage instrumentation for everything libFuzzer should explore; the
+    # fuzzer runtime itself is linked into the fuzz targets only (fuzz/).
+    add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
 
 # ---------------------------------------------------------------------------
 # Dependencies
@@ -73,4 +86,7 @@ if(CPPKV_BUILD_TESTS)
 endif()
 if(CPPKV_BUILD_BENCHMARKS)
     add_subdirectory(bench)
+endif()
+if(CPPKV_BUILD_FUZZERS OR CPPKV_BUILD_TESTS)
+    add_subdirectory(fuzz)
 endif()

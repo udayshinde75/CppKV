@@ -1,6 +1,7 @@
 #include "cppkv/persistence/append_log.hpp"
 
 #include "cppkv/persistence/log_format.hpp"
+#include "cppkv/protocol/request_parser.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,17 @@ namespace cppkv {
 namespace fmt = log_format;
 
 namespace {
+
+// True if a client could have produced this record through protocol v1: a
+// valid key, and for SET a value without CR or LF. The server only logs
+// validated requests, so anything else was not written by this server (a
+// hand-edited file, another program, a future format) and is not applied.
+// Found by fuzzing (fuzz/log_replay_fuzz.cpp, docs/quality.md): before this
+// check, recovery stored keys that no client could ever read or delete.
+bool fits_protocol(const fmt::Record& record) {
+    return is_valid_key(record.key) &&
+           (record.op != fmt::Op::set || record.value.find_first_of("\r\n") == std::string::npos);
+}
 
 [[noreturn]] void throw_io(const std::error_code& ec, const std::string& what) {
     throw std::system_error{ec, what};
@@ -76,9 +88,12 @@ public:
             std::string payload(length, '\0');
             read_at(offset + fmt::kRecordHeaderBytes, payload.data(), payload.size());
 
-            std::optional<fmt::Record> record;
-            if (fmt::crc32(payload) == expected_crc) {
-                record = fmt::decode_payload(payload);
+            const bool crc_ok = fmt::crc32(payload) == expected_crc;
+            std::optional<fmt::Record> record = crc_ok ? fmt::decode_payload(payload) : std::nullopt;
+            const char* problem = !crc_ok ? "checksum mismatch" : !record ? "malformed record" : nullptr;
+            if (record && !fits_protocol(*record)) {
+                problem = "record the server cannot have written (invalid key or value)";
+                record.reset();
             }
 
             // Rule 4: a complete but damaged record. If it is the last thing in
@@ -86,7 +101,7 @@ public:
             // If real data follows, the damage is in the middle of the log.
             if (!record) {
                 const std::uint64_t end = offset + fmt::kRecordHeaderBytes + length;
-                const std::string what = fmt::crc32(payload) == expected_crc ? "malformed record" : "checksum mismatch";
+                const std::string what = problem;
                 if (end == file_size_) {
                     return damaged(Outcome::torn_tail, what + " in last record");
                 }

@@ -80,6 +80,13 @@ short and classifies the damage:
 ² Some file systems update the file size before the data blocks are written. After a power loss, that region
 reads back as zeros.
 
+"Bad structure" includes, since the fuzzing work (December 2026), a record that decodes correctly but that the
+server cannot have written: an invalid key, or a SET value containing CR or LF. The server only logs validated
+requests, so such a record comes from somewhere else (a hand-edited file, another program, a future format
+version) and is never applied. Before this rule, recovery stored such keys, which no client could then read or
+delete ([fuzzing](../fuzzing.md), finding F1). The log *format* stays binary-safe: `log_format` encodes and
+decodes any bytes; the restriction is applied by recovery, which knows protocol v1.
+
 The reasoning: a crash can only damage the **end** of an append-only file. Damage *followed by valid-looking
 data* has another cause (a bug, bit rot, a manual edit). "Repairing" it by truncating would silently discard
 writes that were acknowledged after the damaged record. So the default `--recovery strict` refuses to start,

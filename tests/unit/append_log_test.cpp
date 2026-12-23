@@ -124,15 +124,50 @@ TEST_F(AppendLogTest, AppendingContinuesAfterRecovery) {
     EXPECT_EQ(store.get("second"), "2");
 }
 
-TEST_F(AppendLogTest, BinaryKeysAndValuesSurvive) {
+// NUL and bytes >= 0x80 are legal in values (docs/protocol.md §2.3) and must
+// survive the file I/O unchanged. (Keys with such bytes, and values with CR or
+// LF, are not legal in protocol v1, and recovery refuses them: see
+// RecordsTheServerCannotHaveWrittenAreNotApplied.)
+TEST_F(AppendLogTest, BinaryValuesSurvive) {
     {
         cppkv::KvStore store;
         auto log = open(store);
-        ASSERT_TRUE(log->append_set("k\0ey"s, "\r\n\0\xff"s));
+        ASSERT_TRUE(log->append_set("key", "\0\xff\x80 x\0"s));
     }
     cppkv::KvStore store;
     auto log = open(store);
-    EXPECT_EQ(store.get("k\0ey"s), "\r\n\0\xff"s);
+    EXPECT_EQ(store.get("key"), "\0\xff\x80 x\0"s);
+}
+
+// Found by fuzz/log_replay_fuzz.cpp: a record with a correct checksum but a
+// key or value that protocol v1 cannot express was applied, leaving keys in
+// the store that no client could read or delete. Such a record is now treated
+// like any malformed record: corruption in the middle, a torn write at the end.
+TEST_F(AppendLogTest, RecordsTheServerCannotHaveWrittenAreNotApplied) {
+    for (const std::string& bad : {fmt::encode_set("", ""), fmt::encode_set("two words", "v"),
+                                   fmt::encode_set("k\0ey"s, "v"), fmt::encode_set("k", "line\r\nbreak"),
+                                   fmt::encode_set(std::string(513, 'k'), "v"), fmt::encode_del("")}) {
+        SCOPED_TRACE(::testing::PrintToString(bad));
+        const std::string good = fmt::encode_set("a", "1");
+
+        // In the middle: corruption.
+        write_file(path_, fmt::encode_header() + good + bad + good);
+        cppkv::KvStore strict_store;
+        try {
+            (void)open(strict_store);
+            ADD_FAILURE() << "an impossible record in the middle was accepted";
+        } catch (const cppkv::LogCorruptedError& e) {
+            EXPECT_NE(std::string{e.what()}.find("cannot have written"), std::string::npos) << e.what();
+        }
+
+        // At the end: discarded like a torn write; the records before it stay.
+        write_file(path_, fmt::encode_header() + good + bad);
+        cppkv::KvStore store;
+        auto log = open(store);
+        EXPECT_EQ(report_.records_applied, 1U);
+        EXPECT_EQ(store.size(), 1U);
+        EXPECT_EQ(report_.discarded_bytes, bad.size());
+    }
 }
 
 TEST_F(AppendLogTest, IntervalAndNeverPoliciesPersistOnCleanShutdown) {

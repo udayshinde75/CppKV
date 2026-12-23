@@ -84,6 +84,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Real fuzzing, 60 s per target, on every push and pull request. (The saved
+  # corpus, including every input that once found a bug, is also replayed by
+  # `ctest` in all the jobs above.)
+  fuzz:
+    name: Linux · libFuzzer + ASan + UBSan, 60 s per target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Boost and the Clang runtimes (libFuzzer, sanitizers)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libboost-dev libclang-rt-18-dev
+      - name: Make the address-space layout sanitizer-compatible
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Fuzz
+        run: scripts/fuzz.sh 60
+      - name: Keep the findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings
+          path: |
+            build/fuzz-artifacts/
+            build/fuzz-work/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   macos:
     name: macOS · AppleClang, -Werror, benchmarks smoke-run
     if: github.event_name != 'pull_request'

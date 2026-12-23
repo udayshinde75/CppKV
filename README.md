@@ -36,9 +36,9 @@ BYE
   exit codes ([ADR 0004](docs/adr/0004-operations.md)).
 - **Measured:** micro-benchmarks and a load generator with correct latency percentiles; two real problems were
   found by measuring that no test could see ([benchmarks](docs/benchmarks.md)).
-- **Checked:** 234 tests, sanitizer-clean (AddressSanitizer, UndefinedBehaviorSanitizer, LeakSanitizer,
-  ThreadSanitizer), 94 % line coverage, deliberate-bug ("mutation") checks, CI on Linux and macOS
-  ([quality](docs/quality.md)).
+- **Checked:** 239 tests, sanitizer-clean (AddressSanitizer, UndefinedBehaviorSanitizer, LeakSanitizer,
+  ThreadSanitizer), fuzzing of the parser, connection handling and crash recovery, 94 % line coverage,
+  deliberate-bug ("mutation") checks, CI on Linux and macOS ([quality](docs/quality.md), [fuzzing](docs/fuzzing.md)).
 
 ## Try it
 
@@ -123,8 +123,9 @@ compatible with Redis clients. Also:
 | [`src/cppkv/`](src/cppkv/) | `protocol/` framing, parsing, encoding · `store/` the map · `persistence/` log and recovery · `server/` sessions, dispatcher, TCP server · `common/` config, logging |
 | [`tests/`](tests/) | `unit/` (no sockets) and `integration/` (real TCP, real server processes, signals, crashes) |
 | [`bench/`](bench/), [`tools/loadgen/`](tools/loadgen/) | Google Benchmark micro-benchmarks; the `cppkv-loadgen` load generator |
-| [`scripts/`](scripts/) | `demo.sh`, `bench_load.sh`, `coverage.sh` |
-| [`docs/`](docs/) | [architecture](docs/architecture.md), [protocol](docs/protocol.md), [decision records](docs/adr/), [benchmarks](docs/benchmarks.md), [quality](docs/quality.md), [code tour](docs/code-tour.md) |
+| [`scripts/`](scripts/) | `demo.sh`, `bench_load.sh`, `coverage.sh`, `fuzz.sh` |
+| [`fuzz/`](fuzz/) | libFuzzer targets and their corpus ([fuzzing](docs/fuzzing.md)) |
+| [`docs/`](docs/) | [architecture](docs/architecture.md), [protocol](docs/protocol.md), [decision records](docs/adr/), [benchmarks](docs/benchmarks.md), [quality](docs/quality.md), [fuzzing](docs/fuzzing.md), [code tour](docs/code-tour.md) |
 
 [`PROGRESS.md`](PROGRESS.md) records how it was built, phase by phase (requirements → skeleton → store → TCP →
 protocol → concurrency → persistence → reliability → benchmarks → CI → release), with every test result and
@@ -152,11 +153,13 @@ fetch Google Benchmark 1.10.0 with Git (pinned by commit hash).
 | `tsan` | ThreadSanitizer (cannot be combined with ASan) |
 | `ci` | Debug with warnings as errors; compiles and smoke-runs the benchmarks — what CI runs |
 | `bench` | Release optimisation + debug info, with the micro-benchmarks |
+| `fuzz` | Clang + libFuzzer + ASan + UBSan: the fuzz targets only ([fuzzing](docs/fuzzing.md)) |
 
 ```bash
 cmake --preset <preset> && cmake --build --preset <preset> && ctest --preset <preset>
-ctest --preset debug -L integration      # only the TCP tests (labels: unit, integration, bench)
+ctest --preset debug -L integration      # only the TCP tests (labels: unit, integration, bench, fuzz)
 scripts/coverage.sh                      # line/function coverage (Linux, GCC)
+scripts/fuzz.sh 60                       # libFuzzer, 60 s per target (Clang; see docs/fuzzing.md)
 ```
 
 ## Run reference

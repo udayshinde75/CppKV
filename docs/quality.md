@@ -16,6 +16,7 @@ below comes from a command in this document, run on 2026-11-02 unless stated.
 | Linux · TSan | `ubuntu-24.04` | GCC 13.3 | `tsan` | Data races |
 | macOS · AppleClang | `macos-26` (Apple Silicon) | Apple clang 21 | `ci` | The development platform: kqueue instead of epoll, `F_FULLFSYNC`, BSD socket behaviour |
 | macOS · ASan+UBSan, TSan | `macos-26` | Apple clang 21 | `asan-ubsan`, `tsan` | On demand only (cost, see the workflow header) |
+| Linux · libFuzzer | `ubuntu-24.04` | Clang 18.1 | `fuzz` | 60 s of fuzzing per target with ASan + UBSan ([fuzzing](fuzzing.md)) |
 
 The Linux jobs install Boost from Ubuntu (1.83, the minimum CppKV supports); macOS gets the current Homebrew Boost,
 so both ends of the supported range are built. Each job follows the README's instructions; nothing is configured
@@ -33,9 +34,9 @@ on the MacBook Air M2. Results per phase: [`PROGRESS.md`](../PROGRESS.md#test-re
 
 ## 3. Tests
 
-234 CTest tests in the `ci` configuration: 158 unit (label `unit`), 69 integration (`integration`: real TCP to an
+239 CTest tests in the `ci` configuration: 159 unit (label `unit`), 69 integration (`integration`: real TCP to an
 in-process server, real server processes killed with SIGKILL, signals, file-descriptor exhaustion), 6 command-line
-tests of the two executables, 1 benchmark smoke test. Principles: tests synchronise on observable events, never on
+tests of the two executables, 4 fuzz-corpus replays (`fuzz`), 1 benchmark smoke test. Principles: tests synchronise on observable events, never on
 sleeps; timeouts only detect hangs; every test gets fresh ports and directories, so they run in parallel.
 
 ### Sanitizers are known to work
@@ -124,10 +125,17 @@ CSV by column number: a reordered column would have silently put wrong numbers i
 replies counted as errors; failed populate reported), the load generator's command-line exit status, and every
 accepted value of the server's enumerated options.
 
-## 7. Reproduce
+## 7. Fuzzing
+
+Four libFuzzer targets (request parser, whole connection, log record format, crash recovery), each checking
+properties rather than only "no crash"; the saved corpus is replayed by `ctest -L fuzz` in every build. Method,
+targets, findings and run log: [`docs/fuzzing.md`](fuzzing.md).
+
+## 8. Reproduce
 
 ```bash
 cmake --preset ci && cmake --build --preset ci && ctest --preset ci        # what CI runs, plus -j for speed
 scripts/coverage.sh                                                         # Linux + GCC
+scripts/fuzz.sh 60                                                          # Clang + libFuzzer, 60 s per target
 run-clang-tidy -p build/<a Clang build> -checks='-*,bugprone-*,clang-analyzer-*,performance-*' 'CppKV/(src|tools)/'
 ```

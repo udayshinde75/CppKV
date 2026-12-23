@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — fuzzing
+
+- Four libFuzzer targets (request parser, whole connection, log record format, crash recovery) with properties,
+  a seed corpus replayed by `ctest -L fuzz` in every build, the `fuzz` preset, `scripts/fuzz.sh` and a CI job
+  ([`docs/fuzzing.md`](docs/fuzzing.md)).
+- **Fixed:** recovery applied log records with a valid checksum but a key or value that protocol v1 cannot express
+  (an empty key, for example), leaving keys no client could read or delete. Such records now count as malformed
+  (found by fuzzing, F1).
+
 ## 1.0.0 — 2026-11-02
 
 The first complete version: the project's Definition of Done (`docs/architecture.md` §3) is met.

@@ -52,6 +52,18 @@
       }
     },
     {
+      "name": "fuzz",
+      "displayName": "Fuzzing: Clang + libFuzzer + ASan + UBSan (no test suite)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CPPKV_SANITIZERS": "address;undefined",
+        "CPPKV_BUILD_FUZZERS": "ON",
+        "CPPKV_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "ci",
       "displayName": "CI: Debug, warnings as errors (benchmarks compiled, smoke-run)",
       "inherits": "base",
@@ -68,6 +80,7 @@
     { "name": "asan-ubsan", "configurePreset": "asan-ubsan" },
     { "name": "tsan",       "configurePreset": "tsan" },
     { "name": "bench",      "configurePreset": "bench" },
+    { "name": "fuzz",       "configurePreset": "fuzz" },
     { "name": "ci",         "configurePreset": "ci" }
   ],
   "testPresets": [

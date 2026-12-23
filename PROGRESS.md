@@ -2,8 +2,8 @@
 
 ## Current phase
 
-**Phase 10 — Portfolio release: complete locally; awaiting the first CI result, the macOS run and the owner's approval
-to tag v1.0.0.**
+**After v1.0 — Fuzzing (2026-12-23): done on Linux; awaiting the macOS run, the owner's review of finding F1's design
+change, and a commit.**
 
 ## Completed
 
@@ -176,6 +176,22 @@ to tag v1.0.0.**
 - Phase 9 confirmed on the Mac: `ci` 234/234; committed and pushed (`fcd2af7`). First GitHub Actions result: not
   yet seen (private repository; no access from this session).
 
+### After v1.0 — Fuzzing (2026-12-23)
+
+- `fuzz/`: four libFuzzer targets with properties (parser well-formedness + canonical re-parse; connection stream
+  whole vs. split, differential; record decode/encode round trips; recovery: strict/truncate agreement, repaired log
+  is clean, nothing stored that the server cannot have written). Structured input mode gets past the CRC.
+  Seed corpus from `fuzz/make_seeds.py`; corpus replayed by CTest (`-L fuzz`) in every build via
+  `standalone_main.cpp`; `fuzz` preset (Clang + libFuzzer + ASan + UBSan); `scripts/fuzz.sh`; CI job, 60 s per
+  target.
+- **F1 (CppKV bug, fixed):** recovery applied records with a valid CRC but an invalid key or a CR/LF value (found
+  after 211 inputs) → `fits_protocol()` in the replayer; such records follow the malformed-record rules. Design
+  change: `BinaryKeysAndValuesSurvive` → `BinaryValuesSurvive` + `RecordsTheServerCannotHaveWrittenAreNotApplied`.
+  ADR 0003 updated.
+- **F2 (harness bug, fixed):** the recovery property was too strict for a valid key with an invalid value.
+- Runs: replay 960 k inputs / 10 min, connection 1.9 M / 10 min, parser 82 M / 5 min, record 39 M / 6 min — no
+  further findings. Three planted bugs each caught in ≤ 0.4 s. Write-up: `docs/fuzzing.md`.
+
 ## Environment
 
 - **Linux sandbox:** Ubuntu 24.04.5 x86_64; GCC 13.3.0, Clang 18.1.3; CMake 3.28.3 + 4.4.0; Boost 1.83.0 + 1.90.0.
@@ -252,8 +268,12 @@ cmake --preset bench && cmake --build --preset bench   # Release + micro-benchma
 | 2026-10-31 | Linux | Same 12 configurations + `bench` (GCC/CMake 4.4/Boost 1.90, Clang/CMake 3.28/Boost 1.83) + ASan+UBSan and TSan with benchmarks — 16 total | Phase 8: 221/221 (222 with `bench.smoke` where benchmarks are built) in every configuration after one test fix (below); 0 warnings from CppKV code. Loadgen + operations tests repeated 10× under TSan and 10× under ASan+UBSan: 0 failures, 0 sanitizer reports. Two full 34-run load matrices: 0 errors |
 | 2026-11-02 | macOS | Phase 8: debug, asan-ubsan, tsan, ci; then `bench` (micro + 34-run load matrix) | 221/221 (ci 222/222) run, 0 failed, no sanitizer reports (wildcard-bind skipped by design; EMFILE also skipped in asan-ubsan). Benchmarks: all 34 load runs 0 errors; results in docs/benchmarks.md §4M (one run, on battery, after the builds) |
 | 2026-11-02 | Linux | The 5 CI job configurations (GCC/Clang `ci` and Clang `release` on CMake 3.28 + Boost 1.83 or 4.4 + 1.90; GCC ASan+UBSan+LSan and TSan on 3.28 + 1.83) | Phase 9: 234/234 (`ci`), 233/233 (release, sanitizers: no benchmark smoke test); 0 warnings from CppKV code; 0 sanitizer/leak reports. Workflow: actionlint clean. Not yet run on GitHub |
+| 2026-12-23 | Linux | Fuzzing work: GCC `ci` (-Werror) and GCC `asan-ubsan`; Clang `fuzz` preset | `ci` 239/239 (234 + 1 recovery test + 4 corpus-replay tests); GCC `asan-ubsan` 238/238 (no benchmark smoke test; EMFILE test skipped as usual), no sanitizer or leak reports; fuzz targets build warning-free; fuzz runs as in docs/fuzzing.md §5 |
 
 ## Known issues
+
+- Fuzzing covers the sans-I/O core and recovery only; the socket layer, concurrency and the CLI are not fuzzed, and
+  runs were minutes long on 2 cores (docs/fuzzing.md §6).
 
 - GCC `tsan` builds print `-Wtsan` (`atomic_thread_fence` unsupported) from Asio's `std_fenced_block`; TSan does
   not model standalone fences. Investigate in Phase 5 before relying on GCC TSan.
